@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>フォーカス・タイムライン</title>
+<style>
+  :root{
+    --bg:#f5f4f1;
+    --panel:#ffffff;
+    --border:#e4e1da;
+    --text:#28251f;
+    --text-dim:#8a8577;
+    --accent:#e0704a;
+    --accent-dim:#f0c4b3;
+    --break:#c9c4b8;
+    --radius:14px;
+    --shadow:0 1px 2px rgba(40,37,31,0.05), 0 8px 24px -12px rgba(40,37,31,0.12);
+    --mono: 'SF Mono', ui-monospace, 'Menlo', monospace;
+    --sans: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Yu Gothic', sans-serif;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#1a1815;
+      --panel:#232019;
+      --border:#332f27;
+      --text:#ede9e1;
+      --text-dim:#8c8779;
+      --accent:#f0885f;
+      --accent-dim:#4a3428;
+      --break:#3a362d;
+      --shadow:0 1px 2px rgba(0,0,0,0.2), 0 8px 24px -12px rgba(0,0,0,0.4);
+    }
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--text);
+    font-family:var(--sans);
+    padding:32px 20px 80px;
+    min-height:100vh;
+  }
+  .wrap{max-width:920px;margin:0 auto;}
+  header{
+    display:flex;justify-content:space-between;align-items:flex-end;
+    margin-bottom:28px;flex-wrap:wrap;gap:12px;
+  }
+  h1{font-size:22px;font-weight:700;margin:0;letter-spacing:-0.01em;}
+  h1 span{color:var(--text-dim);font-weight:500;font-size:14px;display:block;margin-top:4px;}
+  .daynav{display:flex;align-items:center;gap:8px;}
+  .daynav button{
+    background:var(--panel);border:1px solid var(--border);color:var(--text);
+    width:32px;height:32px;border-radius:8px;cursor:pointer;font-size:15px;
+    display:flex;align-items:center;justify-content:center;
+  }
+  .daynav button:hover{border-color:var(--accent);color:var(--accent);}
+  .daynav .datelabel{
+    font-size:14px;font-weight:600;min-width:130px;text-align:center;
+    font-variant-numeric:tabular-nums;
+  }
+  .card{
+    background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);
+    padding:22px;box-shadow:var(--shadow);margin-bottom:18px;
+  }
+  .card h2{font-size:13px;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-dim);margin:0 0 16px;font-weight:700;}
+
+  /* Timer */
+  .timer-grid{display:grid;grid-template-columns:1fr auto;gap:24px;align-items:center;}
+  @media (max-width:640px){.timer-grid{grid-template-columns:1fr;}}
+  .timer-controls{display:flex;flex-direction:column;gap:12px;}
+  .row{display:flex;gap:10px;flex-wrap:wrap;}
+  input[type=text]{
+    flex:1;min-width:160px;background:transparent;border:1px solid var(--border);
+    border-radius:9px;padding:10px 12px;color:var(--text);font-size:14px;font-family:var(--sans);
+  }
+  input[type=text]:focus{outline:none;border-color:var(--accent);}
+  select{
+    background:var(--panel);border:1px solid var(--border);border-radius:9px;
+    padding:10px 10px;color:var(--text);font-size:14px;font-family:var(--sans);cursor:pointer;
+  }
+  .catpicker{display:flex;align-items:center;gap:8px;}
+  .dot{width:12px;height:12px;border-radius:50%;flex-shrink:0;display:inline-block;}
+  .presets{display:flex;gap:6px;}
+  .preset-btn{
+    background:transparent;border:1px solid var(--border);color:var(--text-dim);
+    padding:7px 12px;border-radius:8px;cursor:pointer;font-size:12.5px;font-weight:600;
+  }
+  .preset-btn.active{background:var(--accent);color:#fff;border-color:var(--accent);}
+  .preset-btn:hover:not(.active){border-color:var(--accent);color:var(--accent);}
+
+  .timer-display{text-align:center;}
+  .timer-num{
+    font-family:var(--mono);font-size:52px;font-weight:600;letter-spacing:-0.02em;
+    font-variant-numeric:tabular-nums;line-height:1;
+  }
+  .timer-mode{font-size:12px;color:var(--text-dim);margin-top:6px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;}
+  .timer-buttons{display:flex;gap:8px;justify-content:center;margin-top:14px;}
+  .btn{
+    border:none;border-radius:9px;padding:10px 20px;font-size:13.5px;font-weight:700;
+    cursor:pointer;font-family:var(--sans);
+  }
+  .btn-primary{background:var(--accent);color:#fff;}
+  .btn-primary:hover{filter:brightness(1.08);}
+  .btn-secondary{background:transparent;border:1px solid var(--border);color:var(--text);}
+  .btn-secondary:hover{border-color:var(--accent);color:var(--accent);}
+
+  /* Timeline */
+  .timeline-axis{position:relative;height:56px;background:var(--bg);border-radius:9px;overflow:hidden;border:1px solid var(--border);}
+  .seg{position:absolute;top:0;bottom:0;cursor:pointer;transition:filter .1s;}
+  .seg:hover{filter:brightness(1.15);}
+  .seg.brk{background:var(--break) !important;}
+  .hourline{position:absolute;top:0;bottom:0;width:1px;background:var(--border);}
+  .hourlabels{display:flex;justify-content:space-between;font-size:10px;color:var(--text-dim);margin-top:6px;font-variant-numeric:tabular-nums;}
+  .nowline{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--accent);z-index:2;}
+  .empty-note{color:var(--text-dim);font-size:13px;padding:8px 2px;}
+
+  /* Summary */
+  .summary-list{display:flex;flex-direction:column;gap:10px;}
+  .summary-row{display:flex;align-items:center;gap:10px;}
+  .summary-row .name{font-size:13.5px;font-weight:600;flex-shrink:0;width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .summary-bar-track{flex:1;height:8px;background:var(--bg);border-radius:4px;overflow:hidden;}
+  .summary-bar-fill{height:100%;border-radius:4px;}
+  .summary-row .val{font-family:var(--mono);font-size:12.5px;color:var(--text-dim);width:52px;text-align:right;flex-shrink:0;}
+  .total-focus{font-size:13px;color:var(--text-dim);margin-bottom:14px;}
+  .total-focus b{color:var(--text);font-size:15px;}
+
+  /* Log list */
+  .logrow{
+    display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border);font-size:13.5px;
+  }
+  .logrow:last-child{border-bottom:none;}
+  .logrow .lname{flex:1;font-weight:600;}
+  .logrow .ltime{color:var(--text-dim);font-family:var(--mono);font-size:12px;}
+  .logrow .ldel{background:none;border:none;color:var(--text-dim);cursor:pointer;font-size:14px;padding:2px 6px;}
+  .logrow .ldel:hover{color:var(--accent);}
+  .tag{font-size:10px;font-weight:700;text-transform:uppercase;padding:2px 6px;border-radius:5px;letter-spacing:0.03em;}
+
+  .tooltip{
+    position:fixed;background:var(--text);color:var(--bg);font-size:12px;padding:6px 9px;
+    border-radius:6px;pointer-events:none;z-index:50;white-space:nowrap;transform:translate(-50%,-130%);
+    font-family:var(--sans);
+  }
+  footer{text-align:center;color:var(--text-dim);font-size:12px;margin-top:24px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>フォーカス・タイムライン<span>今日どこに時間を使ったか、ひと目で。</span></h1>
+    <div class="daynav">
+      <button id="prevDay">‹</button>
+      <div class="datelabel" id="dateLabel">今日</div>
+      <button id="nextDay">›</button>
+      <button id="todayBtn" title="今日に戻る" style="width:auto;padding:0 10px;font-size:12px;">今日</button>
+    </div>
+  </header>
+
+  <div class="card">
+    <div class="timer-grid">
+      <div class="timer-controls">
+        <div class="row">
+          <input type="text" id="taskName" placeholder="何に取り組む？（例: 資料作成）" maxlength="40">
+        </div>
+        <div class="row">
+          <div class="catpicker">
+            <select id="catSelect"></select>
+          </div>
+          <button class="preset-btn" id="newCatBtn" type="button">＋ カテゴリ</button>
+        </div>
+        <div class="row presets">
+          <button class="preset-btn" data-w="25" data-b="5">25 / 5</button>
+          <button class="preset-btn" data-w="50" data-b="10">50 / 10</button>
+          <button class="preset-btn" data-w="15" data-b="3">15 / 3</button>
+          <button class="preset-btn" id="customPresetBtn" data-w="custom">カスタム</button>
+        </div>
+        <div class="row" id="customRow" style="display:none;">
+          <input type="text" inputmode="numeric" id="customWork" placeholder="作業(分)" style="max-width:100px;">
+          <input type="text" inputmode="numeric" id="customBreak" placeholder="休憩(分)" style="max-width:100px;">
+        </div>
+      </div>
+      <div class="timer-display">
+        <div class="timer-num" id="timerNum">25:00</div>
+        <div class="timer-mode" id="timerMode">準備完了</div>
+        <div class="timer-buttons">
+          <button class="btn btn-primary" id="startBtn">開始</button>
+          <button class="btn btn-secondary" id="skipBtn" style="display:none;">スキップ</button>
+          <button class="btn btn-secondary" id="resetBtn" style="display:none;">リセット</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>今日のタイムライン</h2>
+    <div class="timeline-axis" id="timelineAxis"></div>
+    <div class="hourlabels" id="hourLabels"></div>
+  </div>
+
+  <div class="card">
+    <h2>内訳</h2>
+    <div class="total-focus" id="totalFocus"></div>
+    <div class="summary-list" id="summaryList"></div>
+  </div>
+
+  <div class="card">
+    <h2>セッションログ</h2>
+    <div id="logList"></div>
+  </div>
+
+  <footer>すべてこの端末のブラウザ内だけに保存されます。</footer>
+</div>
+<div id="tooltip" style="display:none;" class="tooltip"></div>
+
+<script>
+(function(){
+  "use strict";
+  const LS_KEY = "focusTimeline.v1";
+  const PALETTE = ["#e0704a","#4a90a4","#7a9e5e","#c9a24b","#9b6bb3","#d1607e","#5b8fc7","#c77e3a"];
+
+  function loadState(){
+    try{
+      const raw = localStorage.getItem(LS_KEY);
+      if(raw) return JSON.parse(raw);
+    }catch(e){}
+    return {
+      categories: [
+        {id:"c1", name:"仕事", color:PALETTE[0]},
+        {id:"c2", name:"勉強", color:PALETTE[1]},
+        {id:"c3", name:"創作", color:PALETTE[2]}
+      ],
+      logs: {},
+      timer: null
+    };
+  }
+  function saveState(){
+    try{ localStorage.setItem(LS_KEY, JSON.stringify(state)); }
+    catch(e){ console.warn("フォーカス・タイムライン: 保存できませんでした（この端末/ブラウザではlocalStorageが使えない可能性があります）", e); }
+  }
+
+  let state = loadState();
+  if(!state.logs) state.logs = {};
+  if(!state.categories || !state.categories.length){
+    state.categories = [{id:"c1", name:"仕事", color:PALETTE[0]}];
+  }
+
+  function pad(n){ return n<10 ? "0"+n : ""+n; }
+  function fmtDateKey(d){ return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()); }
+  function fmtDateLabel(d, todayKey){
+    const key = fmtDateKey(d);
+    if(key === todayKey) return "今日";
+    const y = new Date(); y.setDate(y.getDate()-1);
+    if(key === fmtDateKey(y)) return "昨日";
+    return (d.getMonth()+1)+"月"+d.getDate()+"日";
+  }
+
+  let viewDate = new Date(); // day currently displayed in timeline
+  const todayDate = new Date();
+  const todayKey = fmtDateKey(todayDate);
+
+  function currentDayLogs(){
+    const key = fmtDateKey(viewDate);
+    if(!state.logs[key]) state.logs[key] = [];
+    return state.logs[key];
+  }
+
+  // ---------- Category select ----------
+  const catSelect = document.getElementById("catSelect");
+  function renderCatSelect(){
+    catSelect.innerHTML = "";
+    state.categories.forEach(c=>{
+      const opt = document.createElement("option");
+      opt.value = c.id;
+      opt.textContent = "● " + c.name;
+      opt.style.color = c.color;
+      catSelect.appendChild(opt);
+    });
+  }
+  document.getElementById("newCatBtn").addEventListener("click", ()=>{
+    const name = prompt("新しいカテゴリ名を入力してください:");
+    if(!name || !name.trim()) return;
+    const color = PALETTE[state.categories.length % PALETTE.length];
+    const id = "c" + Date.now();
+    state.categories.push({id, name: name.trim(), color});
+    saveState();
+    renderCatSelect();
+    catSelect.value = id;
+  });
+
+  // ---------- Presets ----------
+  let workMin = 25, breakMin = 5;
+  const presetBtns = document.querySelectorAll(".preset-btn[data-w]");
+  const customRow = document.getElementById("customRow");
+  const customWork = document.getElementById("customWork");
+  const customBreak = document.getElementById("customBreak");
+
+  function selectPreset(btn){
+    presetBtns.forEach(b=>b.classList.remove("active"));
+    btn.classList.add("active");
+    if(btn.dataset.w === "custom"){
+      customRow.style.display = "flex";
+      workMin = parseInt(customWork.value,10) || 25;
+      breakMin = parseInt(customBreak.value,10) || 5;
+    } else {
+      customRow.style.display = "none";
+      workMin = parseInt(btn.dataset.w,10);
+      breakMin = parseInt(btn.dataset.b,10);
+    }
+    if(!timerState.running){ resetDisplayToWork(); }
+  }
+  presetBtns.forEach(b=>b.addEventListener("click", ()=>selectPreset(b)));
+  [customWork, customBreak].forEach(inp=>inp.addEventListener("input", ()=>{
+    if(document.getElementById("customPresetBtn").classList.contains("active")){
+      workMin = parseInt(customWork.value,10) || 25;
+      breakMin = parseInt(customBreak.value,10) || 5;
+      if(!timerState.running){ resetDisplayToWork(); }
+    }
+  }));
+  presetBtns[0].classList.add("active");
+
+  // ---------- Timer engine ----------
+  const timerNum = document.getElementById("timerNum");
+  const timerMode = document.getElementById("timerMode");
+  const startBtn = document.getElementById("startBtn");
+  const skipBtn = document.getElementById("skipBtn");
+  const resetBtn = document.getElementById("resetBtn");
+  const taskNameInput = document.getElementById("taskName");
+
+  let timerState = {
+    running:false,
+    mode:"work", // work | break
+    endsAt:null, // timestamp
+    segStart:null, // timestamp when current segment (work/break) began
+    taskName:"",
+    catId:null,
+    intervalId:null
+  };
+
+  function resetDisplayToWork(){
+    timerNum.textContent = fmtSec(workMin*60);
+    timerMode.textContent = "準備完了";
+  }
+  function fmtSec(totalSec){
+    totalSec = Math.max(0, Math.round(totalSec));
+    const m = Math.floor(totalSec/60), s = totalSec%60;
+    return pad(m)+":"+pad(s);
+  }
+
+  function beep(){
+    try{
+      const ctx = new (window.AudioContext||window.webkitAudioContext)();
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.connect(g); g.connect(ctx.destination);
+      o.frequency.value = 880;
+      g.gain.setValueAtTime(0.15, ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime+0.5);
+      o.start(); o.stop(ctx.currentTime+0.5);
+    }catch(e){}
+  }
+
+  function startTimer(){
+    const name = taskNameInput.value.trim() || "無題のタスク";
+    timerState.taskName = name;
+    timerState.catId = catSelect.value;
+    timerState.running = true;
+    timerState.mode = "work";
+    timerState.segStart = Date.now();
+    timerState.endsAt = Date.now() + workMin*60*1000;
+    startBtn.style.display = "none";
+    skipBtn.style.display = "inline-block";
+    resetBtn.style.display = "inline-block";
+    taskNameInput.disabled = true;
+    catSelect.disabled = true;
+    tick();
+    timerState.intervalId = setInterval(tick, 250);
+  }
+
+  function logSegment(mode, start, end){
+    if(end - start < 1000) return; // ignore near-zero
+    const key = fmtDateKey(new Date(start));
+    if(!state.logs[key]) state.logs[key] = [];
+    state.logs[key].push({
+      id: "s"+Date.now()+Math.random().toString(36).slice(2,7),
+      type: mode,
+      taskName: mode === "work" ? timerState.taskName : "休憩",
+      catId: mode === "work" ? timerState.catId : null,
+      start, end
+    });
+    saveState();
+    if(fmtDateKey(viewDate) === key){ renderTimeline(); renderSummary(); renderLog(); }
+  }
+
+  function advancePhase(){
+    const now = Date.now();
+    logSegment(timerState.mode, timerState.segStart, now);
+    if(timerState.mode === "work"){
+      timerState.mode = "break";
+      timerState.segStart = now;
+      timerState.endsAt = now + breakMin*60*1000;
+      timerMode.textContent = "休憩中";
+      beep();
+      notify("作業終了！休憩しましょう ☕");
+    } else {
+      timerState.mode = "work";
+      timerState.segStart = now;
+      timerState.endsAt = now + workMin*60*1000;
+      timerMode.textContent = "集中中: " + timerState.taskName;
+      beep();
+      notify("休憩終了！再開しましょう 🔥");
+    }
+  }
+
+  function tick(){
+    const remaining = (timerState.endsAt - Date.now())/1000;
+    timerNum.textContent = fmtSec(remaining);
+    timerMode.textContent = (timerState.mode === "work" ? "集中中: " + timerState.taskName : "休憩中");
+    if(remaining <= 0){
+      advancePhase();
+    }
+  }
+
+  function stopTimer(finalizeCurrentSegment){
+    if(timerState.intervalId) clearInterval(timerState.intervalId);
+    if(finalizeCurrentSegment && timerState.running){
+      logSegment(timerState.mode, timerState.segStart, Date.now());
+    }
+    timerState.running = false;
+    timerState.intervalId = null;
+    startBtn.style.display = "inline-block";
+    skipBtn.style.display = "none";
+    resetBtn.style.display = "none";
+    taskNameInput.disabled = false;
+    catSelect.disabled = false;
+    resetDisplayToWork();
+  }
+
+  startBtn.addEventListener("click", startTimer);
+  skipBtn.addEventListener("click", ()=>{ if(timerState.running) advancePhase(); });
+  resetBtn.addEventListener("click", ()=>{
+    if(confirm("現在のセッションを破棄してリセットしますか？（このセグメントは記録されません）")){
+      stopTimer(false);
+    }
+  });
+
+  function notify(msg){
+    if("Notification" in window){
+      if(Notification.permission === "granted"){
+        new Notification("フォーカス・タイムライン", {body: msg});
+      } else if(Notification.permission !== "denied"){
+        Notification.requestPermission();
+      }
+    }
+  }
+
+  // ---------- Day navigation ----------
+  const dateLabel = document.getElementById("dateLabel");
+  function refreshDateLabel(){
+    dateLabel.textContent = fmtDateLabel(viewDate, todayKey);
+  }
+  document.getElementById("prevDay").addEventListener("click", ()=>{
+    viewDate.setDate(viewDate.getDate()-1);
+    refreshAll();
+  });
+  document.getElementById("nextDay").addEventListener("click", ()=>{
+    viewDate.setDate(viewDate.getDate()+1);
+    refreshAll();
+  });
+  document.getElementById("todayBtn").addEventListener("click", ()=>{
+    viewDate = new Date();
+    refreshAll();
+  });
+
+  // ---------- Timeline rendering ----------
+  const timelineAxis = document.getElementById("timelineAxis");
+  const hourLabels = document.getElementById("hourLabels");
+  const tooltip = document.getElementById("tooltip");
+
+  function catById(id){
+    return state.categories.find(c=>c.id===id);
+  }
+
+  function renderTimeline(){
+    timelineAxis.innerHTML = "";
+    const dayStart = new Date(viewDate); dayStart.setHours(0,0,0,0);
+    const dayStartMs = dayStart.getTime();
+    const dayMs = 24*60*60*1000;
+
+    // hour gridlines every 3 hours
+    for(let h=0; h<=24; h+=3){
+      const line = document.createElement("div");
+      line.className = "hourline";
+      line.style.left = (h/24*100)+"%";
+      timelineAxis.appendChild(line);
+    }
+
+    const logs = currentDayLogs();
+    if(logs.length === 0){
+      const note = document.createElement("div");
+      note.style.cssText = "position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--text-dim);font-size:12.5px;";
+      note.textContent = "まだ記録がありません。タイマーを開始しましょう。";
+      timelineAxis.appendChild(note);
+    }
+
+    logs.forEach(seg=>{
+      const el = document.createElement("div");
+      const startPct = Math.max(0,(seg.start - dayStartMs)/dayMs*100);
+      const endClamped = Math.min(seg.end, dayStartMs+dayMs);
+      const widthPct = Math.max(0.15, (endClamped - seg.start)/dayMs*100);
+      el.style.left = startPct+"%";
+      el.style.width = widthPct+"%";
+      if(seg.type === "break"){
+        el.classList.add("seg","brk");
+      } else {
+        el.classList.add("seg");
+        const c = catById(seg.catId);
+        el.style.background = c ? c.color : "#999";
+      }
+      const durMin = Math.round((seg.end-seg.start)/60000);
+      const st = new Date(seg.start), en = new Date(seg.end);
+      const label = seg.taskName + " · " + pad(st.getHours())+":"+pad(st.getMinutes()) + "–" + pad(en.getHours())+":"+pad(en.getMinutes()) + " (" + durMin + "分)";
+      el.addEventListener("mousemove", (e)=>{
+        tooltip.style.display = "block";
+        tooltip.style.left = e.clientX+"px";
+        tooltip.style.top = e.clientY+"px";
+        tooltip.textContent = label;
+      });
+      el.addEventListener("mouseleave", ()=>{ tooltip.style.display = "none"; });
+      timelineAxis.appendChild(el);
+    });
+
+    // now line, only if viewing today
+    if(fmtDateKey(viewDate) === todayKey){
+      const now = new Date();
+      const pct = ((now - dayStart)/dayMs*100);
+      const nl = document.createElement("div");
+      nl.className = "nowline";
+      nl.style.left = pct+"%";
+      timelineAxis.appendChild(nl);
+    }
+
+    hourLabels.innerHTML = "";
+    [0,3,6,9,12,15,18,21,24].forEach(h=>{
+      const span = document.createElement("span");
+      span.textContent = pad(h)+":00";
+      hourLabels.appendChild(span);
+    });
+  }
+
+  // ---------- Summary rendering ----------
+  const summaryList = document.getElementById("summaryList");
+  const totalFocus = document.getElementById("totalFocus");
+
+  function renderSummary(){
+    const logs = currentDayLogs().filter(s=>s.type==="work");
+    const totals = {};
+    let grand = 0;
+    logs.forEach(s=>{
+      const min = (s.end-s.start)/60000;
+      totals[s.catId] = (totals[s.catId]||0) + min;
+      grand += min;
+    });
+    totalFocus.innerHTML = "合計フォーカス時間: <b>" + fmtHM(grand) + "</b>";
+    summaryList.innerHTML = "";
+    if(grand === 0){
+      summaryList.innerHTML = '<div class="empty-note">まだ記録がありません。</div>';
+      return;
+    }
+    const rows = Object.keys(totals).map(catId=>({catId, min: totals[catId]}));
+    rows.sort((a,b)=>b.min-a.min);
+    rows.forEach(r=>{
+      const c = catById(r.catId) || {name:"(削除済み)", color:"#999"};
+      const row = document.createElement("div");
+      row.className = "summary-row";
+      const pct = Math.min(100, r.min/grand*100);
+      row.innerHTML = `
+        <span class="dot" style="background:${c.color}"></span>
+        <span class="name" title="${c.name}">${c.name}</span>
+        <span class="summary-bar-track"><span class="summary-bar-fill" style="width:${pct}%;background:${c.color}"></span></span>
+        <span class="val">${fmtHM(r.min)}</span>
+      `;
+      summaryList.appendChild(row);
+    });
+  }
+  function fmtHM(min){
+    min = Math.round(min);
+    const h = Math.floor(min/60), m = min%60;
+    if(h===0) return m+"分";
+    return h+"時間"+(m>0? m+"分":"");
+  }
+
+  // ---------- Log list rendering ----------
+  const logList = document.getElementById("logList");
+  function renderLog(){
+    const logs = currentDayLogs().slice().sort((a,b)=>b.start-a.start);
+    logList.innerHTML = "";
+    if(logs.length===0){
+      logList.innerHTML = '<div class="empty-note">まだセッションがありません。</div>';
+      return;
+    }
+    logs.forEach(seg=>{
+      const row = document.createElement("div");
+      row.className = "logrow";
+      const st = new Date(seg.start), en = new Date(seg.end);
+      const durMin = Math.round((seg.end-seg.start)/60000);
+      let tagHtml;
+      if(seg.type === "break"){
+        tagHtml = `<span class="tag" style="background:var(--break);color:var(--text);">休憩</span>`;
+      } else {
+        const c = catById(seg.catId) || {name:"?", color:"#999"};
+        tagHtml = `<span class="tag" style="background:${c.color}22;color:${c.color};">${c.name}</span>`;
+      }
+      row.innerHTML = `
+        ${tagHtml}
+        <span class="lname">${escapeHtml(seg.taskName)}</span>
+        <span class="ltime">${pad(st.getHours())}:${pad(st.getMinutes())}–${pad(en.getHours())}:${pad(en.getMinutes())} · ${durMin}分</span>
+        <button class="ldel" data-id="${seg.id}" title="削除">✕</button>
+      `;
+      logList.appendChild(row);
+    });
+    logList.querySelectorAll(".ldel").forEach(btn=>{
+      btn.addEventListener("click", ()=>{
+        const id = btn.dataset.id;
+        const key = fmtDateKey(viewDate);
+        state.logs[key] = state.logs[key].filter(s=>s.id!==id);
+        saveState();
+        refreshAll();
+      });
+    });
+  }
+  function escapeHtml(s){
+    return s.replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  }
+
+  function refreshAll(){
+    refreshDateLabel();
+    renderTimeline();
+    renderSummary();
+    renderLog();
+  }
+
+  // auto-refresh timeline once a minute to move the "now" line & catch new days
+  setInterval(()=>{ if(fmtDateKey(viewDate)===todayKey) renderTimeline(); }, 60000);
+
+  renderCatSelect();
+  resetDisplayToWork();
+  refreshAll();
+})();
+</script>
+</body>
+</html>
